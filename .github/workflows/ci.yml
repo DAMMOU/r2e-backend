@@ -40,3 +40,13 @@ jobs:
 
       - name: Build et tests
         run: ./mvnw -B verify
+
+  docker-build:
+    runs-on: ubuntu-latest
+    needs: build-test
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Construire l'image Docker
+        run: docker build -t r2e-backend:ci .
