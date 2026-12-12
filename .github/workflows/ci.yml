@@ -26,7 +26,7 @@ jobs:
     env:
       SPRING_PROFILES_ACTIVE: local
       SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/r2e-db
-      SPRING_DATASOURCE_PASSWORD: faux
+      SPRING_DATASOURCE_PASSWORD: ci_password
       JWT_SECRET: secret_de_test_uniquement_pour_la_ci_0123456789
 
     steps:
