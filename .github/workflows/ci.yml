@@ -57,4 +57,3 @@ jobs:
 
       - name: Construire l'image Docker
         run: docker build -t r2e-backend:ci .
-        run: docker build -t r2e-backend:ci .
