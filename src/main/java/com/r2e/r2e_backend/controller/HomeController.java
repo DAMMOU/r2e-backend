@@ -9,12 +9,12 @@ public class HomeController {
 
     @GetMapping("/")
     public RedirectView redirectToFrontend() {
-        return new RedirectView("https://r2e-frontend.netlify.app");
+        return new RedirectView("http://localhost:4200");
     }
 
     @GetMapping("/home")
     public RedirectView redirectToFrontendHome() {
-        return new RedirectView("https://r2e-frontend.netlify.app");
+        return new RedirectView("http://localhost:4200");
     }
 
     @GetMapping("/docs")

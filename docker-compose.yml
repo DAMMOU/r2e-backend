@@ -1,22 +1,37 @@
-version: '3.8'
 services:
   postgres:
     image: postgres:15
-    container_name: postgres-r2e
+    ports:
+      - "5432:5432"
     environment:
       POSTGRES_DB: r2e-db
       POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks:
-      - r2e-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U user -d r2e-db"]
+      interval: 5s
+      retries: 10
 
+  backend:
+    build: .
+    command: ["java", "-jar", "app.jar", "--spring.profiles.active=local"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/r2e-db
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build: ../r2e-frontend
+    ports:
+      - "4200:80"
+    depends_on:
+      - backend
 volumes:
   postgres_data:
-
-networks:
-  r2e-network:
-    driver: bridge

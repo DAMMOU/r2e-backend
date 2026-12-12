@@ -29,10 +29,7 @@ import org.springframework.context.annotation.Configuration;
                         description = "Local Server",
                         url = "http://localhost:8080"
                 ),
-                @Server(
-                        description = "Production Server",
-                        url = "https://r2e-backend.onrender.com"
-                )
+
         }
 )
 @SecurityScheme(
