@@ -65,7 +65,7 @@ jobs:
         run: docker build -t r2e-backend:ci .
 
       - name: Scanner l'image avec Trivy
-      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: r2e-backend:ci
           severity: CRITICAL,HIGH
