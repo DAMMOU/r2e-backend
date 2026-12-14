@@ -47,6 +47,14 @@ jobs:
       - name: Build et tests
         run: ./mvnw -B verify
 
+      - name: Garder le rapport de couverture
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-backend
+          path: target/site/jacoco
+          retention-days: 7
+          if-no-files-found: error
+
       - name: Garder le .jar
         uses: actions/upload-artifact@v7
         with:
@@ -56,6 +64,7 @@ jobs:
 
   docker-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     needs: build-test
 
     steps:
