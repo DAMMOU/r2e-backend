@@ -1,60 +1,85 @@
+
+# Nom du workflow GitHub Actions
 name: CI backend
 
+# Déclenchement du pipeline à chaque push
 on:
   push:
 
+# Permissions minimales accordées au workflow
 permissions:
-  contents: read
+  contents: read # Autorise la lecture du code source du repository
 
+# Gestion de la concurrence entre plusieurs exécutions du pipeline
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.ref }} # Regroupe les exécutions par branche
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # Annule l'ancien pipeline si un nouveau push arrive
 
 jobs:
-  build-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
 
+  # ==================================================
+  # JOB 1 : BUILD ET TESTS AUTOMATISÉS
+  # ==================================================
+  build-test:
+    runs-on: ubuntu-latest # Utilise une machine virtuelle Ubuntu
+    timeout-minutes: 15 # Limite la durée du job à 15 minutes
+
+    # Démarrage d'une base PostgreSQL temporaire
+    # Elle sera utilisée pendant l'exécution des tests
     services:
       postgres:
-        image: postgres:15
+        image: postgres:15 # Utilise PostgreSQL version 15
         env:
-          POSTGRES_DB: r2e-db
-          POSTGRES_USER: user
-          POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
+          POSTGRES_DB: r2e-db # Nom de la base de données
+          POSTGRES_USER: user # Utilisateur PostgreSQL
+          POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }} # Mot de passe stocké dans les secrets GitHub
         ports:
-          - 5432:5432
+          - 5432:5432 # Expose PostgreSQL sur le port 5432
+
+        # Vérifie que PostgreSQL est prêt à accepter les connexions
         options: >-
           --health-cmd "pg_isready -U user -d r2e-db"
           --health-interval 5s
           --health-retries 10
 
+    # Variables d'environnement utilisées par l'application Spring Boot
     env:
-      SPRING_PROFILES_ACTIVE: local
-      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/r2e-db
-      SPRING_DATASOURCE_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
-      JWT_SECRET: ${{ secrets.CI_JWT_SECRET }}
+      SPRING_PROFILES_ACTIVE: local # Active le profil Spring local
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/r2e-db # URL de connexion PostgreSQL
+      SPRING_DATASOURCE_PASSWORD: ${{ secrets.CI_DB_PASSWORD }} # Mot de passe de la base
+      JWT_SECRET: ${{ secrets.CI_JWT_SECRET }} # Clé secrète utilisée pour les tokens JWT
 
     steps:
+
+      # Récupération du code source depuis GitHub
       - uses: actions/checkout@v7
 
+      # Installation de Java 21 avec la distribution Temurin
+      # Active également le cache Maven pour accélérer les builds suivants
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
           cache: maven
 
+      # Compilation du projet et exécution des tests Maven
+      # La commande verify exécute les phases précédentes de Maven
+      # ainsi que les vérifications et tests configurés dans le projet
       - name: Build et tests
         run: ./mvnw -B verify
 
+      # Sauvegarde du rapport de couverture de tests JaCoCo
+      # L'artefact pourra être téléchargé depuis GitHub Actions
       - name: Garder le rapport de couverture
         uses: actions/upload-artifact@v7
         with:
           name: coverage-backend
           path: target/site/jacoco
-          retention-days: 7
-          if-no-files-found: error
+          retention-days: 7 # Conservation pendant 7 jours
+          if-no-files-found: error # Échoue si le rapport est absent
 
+      # Sauvegarde du fichier JAR généré par Maven
+      # Ce fichier correspond à l'application compilée
       - name: Garder le .jar
         uses: actions/upload-artifact@v7
         with:
@@ -62,61 +87,139 @@ jobs:
           path: target/*.jar
           retention-days: 7
 
+  # ==================================================
+  # JOB 2 : CONSTRUCTION ET ANALYSE DE L'IMAGE DOCKER
+  # ==================================================
   docker-build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    # Ce job démarre uniquement si le job build-test réussit
     needs: build-test
 
     steps:
+
+      # Récupération du code source nécessaire au Dockerfile
       - uses: actions/checkout@v7
 
+      # Construction de l'image Docker à partir du Dockerfile
+      # L'image est créée localement sur le runner GitHub
       - name: Construire l'image Docker
         run: docker build -t r2e-backend:ci .
 
+      # Analyse de sécurité de l'image Docker avec Trivy
+      # Recherche notamment les vulnérabilités HIGH et CRITICAL
       - name: Scanner l'image avec Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: r2e-backend:ci
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: 0
+          image-ref: r2e-backend:ci # Image Docker à analyser
+          severity: CRITICAL,HIGH # Niveaux de vulnérabilité recherchés
+          ignore-unfixed: true # Ignore les vulnérabilités sans correctif disponible
+          exit-code: 0 # Le scan ne bloque pas le pipeline en cas de vulnérabilités
 
+  # ==================================================
+  # JOB 3 : PUBLICATION DE L'IMAGE DANS GHCR
+  # ==================================================
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    # Attend la réussite des deux jobs précédents
     needs: [ build-test, docker-build ]
+
+    # La publication est autorisée uniquement sur la branche main
     if: github.ref == 'refs/heads/main'
+
+    # Permissions spécifiques nécessaires pour publier dans GitHub Container Registry
     permissions:
       contents: read
       packages: write
 
     steps:
+
+      # Récupération du code source
       - uses: actions/checkout@v7
 
+      # Activation de Docker Buildx pour les builds avancés
       - uses: docker/setup-buildx-action@v3
 
+      # Authentification auprès de GitHub Container Registry (GHCR)
       - name: Connexion à ghcr.io
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          registry: ghcr.io # Registre Docker de GitHub
+          username: ${{ github.actor }} # Utilisateur qui déclenche le workflow
+          password: ${{ secrets.GITHUB_TOKEN }} # Jeton temporaire fourni par GitHub
 
+      # Génération automatique des tags de l'image Docker
       - name: Calculer les tags de l'image
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/dammou/r2e-backend
+          images: ghcr.io/dammou/r2e-backend # Nom complet de l'image
           tags: |
-            type=sha
-            type=raw,value=latest
+            type=sha # Tag basé sur le commit Git
+            type=raw,value=latest # Tag latest pour la dernière version publiée
 
+      # Construction finale de l'image et publication dans GHCR
       - name: Construire et publier l'image
         uses: docker/build-push-action@v6
         with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          context: . # Répertoire contenant le Dockerfile et le code source
+          push: true # Active la publication de l'image dans GHCR
+          tags: ${{ steps.meta.outputs.tags }} # Utilise les tags générés précédemment
+          labels: ${{ steps.meta.outputs.labels }} # Ajoute les métadonnées à l'image
+
+          # Réutilisation du cache GitHub Actions pour accélérer les builds
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    env:
+      GCP_PROJECT: project-18e29d52-ab54-44af-838
+      GCP_ZONE: europe-west9-a
+      VM_NAME: r2e-vm
+
+    steps:
+      - name: Authentification Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/164133863945/locations/global/workloadIdentityPools/github-pool/providers/github-provider
+          service_account: github-deployer@project-18e29d52-ab54-44af-838.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Connecter la VM au registre
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          echo "$GHCR_TOKEN" | gcloud compute ssh "$VM_NAME" \
+            --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
+            --command="sudo docker login ghcr.io -u $ACTOR --password-stdin"
+
+      - name: Déployer la nouvelle version
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"
+          gcloud compute ssh "$VM_NAME" \
+            --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
+            --command="cd /opt/r2e \
+              && sudo sed -i '/^IMAGE_TAG=/d' .env \
+              && echo IMAGE_TAG=$TAG | sudo tee -a .env > /dev/null \
+              && sudo docker compose pull backend \
+              && sudo docker compose up -d \
+              && sudo docker logout ghcr.io"
+
+      - name: Vérifier que l'application répond
+        run: |
+          gcloud compute ssh "$VM_NAME" \
+            --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
+            --command='for i in $(seq 1 30); do curl -fsS http://localhost:8080/api-docs > /dev/null && echo "Application OK" && exit 0; sleep 5; done; cd /opt/r2e && sudo docker compose logs --tail=50 backend; exit 1'
