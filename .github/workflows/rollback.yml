@@ -64,7 +64,7 @@ jobs:
               && sudo IMAGE_TAG=$IMAGE_TAG docker compose pull backend \
               && sudo sed -i '/^IMAGE_TAG=/d' .env \
               && echo IMAGE_TAG=$IMAGE_TAG | sudo tee -a .env > /dev/null \
-              && sudo docker compose up -d \
+              && sudo docker compose up -d backend \
               && sudo docker logout ghcr.io"
 
       - name: Vérifier que l'application répond
