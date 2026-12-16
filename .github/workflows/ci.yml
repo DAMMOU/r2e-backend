@@ -126,7 +126,9 @@ jobs:
 
     # Attend la réussite des deux jobs précédents
     needs: [ build-test, docker-build ]
-
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
     # La publication est autorisée uniquement sur la branche main
     if: github.ref == 'refs/heads/main'
 
