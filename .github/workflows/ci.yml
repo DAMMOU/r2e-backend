@@ -211,7 +211,7 @@ jobs:
           TAG="sha-${GITHUB_SHA::7}"
           gcloud compute ssh "$VM_NAME" \
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command="sudo mkdir -p /opt/r2e && cd /opt/r2e \
+            --command="cd /opt/r2e \
               && sudo touch .env \
               && sudo sed -i '/^IMAGE_TAG=/d' .env \
               && echo IMAGE_TAG=$TAG | sudo tee -a .env > /dev/null \
