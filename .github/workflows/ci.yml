@@ -1,4 +1,3 @@
-
 # Nom du workflow GitHub Actions
 name: CI backend
 
@@ -13,7 +12,7 @@ permissions:
 # Gestion de la concurrence entre plusieurs exécutions du pipeline
 concurrency:
   group: ci-${{ github.ref }} # Regroupe les exécutions par branche
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # Annule l'ancien pipeline si un nouveau push arrive
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # Annule l'ancien pipeline sauf sur main
 
 jobs:
 
@@ -126,9 +125,7 @@ jobs:
 
     # Attend la réussite des deux jobs précédents
     needs: [ build-test, docker-build ]
-    concurrency:
-      group: deploy-prod
-      cancel-in-progress: false
+
     # La publication est autorisée uniquement sur la branche main
     if: github.ref == 'refs/heads/main'
 
@@ -176,53 +173,59 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+  # ==================================================
+  # JOB 4 : DÉPLOIEMENT SUR LA VM GOOGLE CLOUD
+  # ==================================================
   deploy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
+    # Le déploiement n'a lieu que si l'image est publiée
     needs: publish
     if: github.ref == 'refs/heads/main'
+
+    # Un seul déploiement (ou rollback) à la fois, jamais interrompu en cours de route
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+
     permissions:
       contents: read
-      packages: read
-      id-token: write
+      packages: read # Permet à la VM de télécharger l'image privée
+      id-token: write # Permet de demander un jeton d'identité à GitHub (Workload Identity)
+
     env:
       GCP_PROJECT: project-18e29d52-ab54-44af-838
       GCP_ZONE: europe-west9-a
       VM_NAME: r2e-vm
 
     steps:
+
+      # Échange le jeton GitHub contre un accès temporaire à Google Cloud
+      # Ce compte de service ne sert qu'au backend
       - name: Authentification Google Cloud
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: projects/164133863945/locations/global/workloadIdentityPools/github-pool/providers/github-provider
-          service_account: github-deployer@project-18e29d52-ab54-44af-838.iam.gserviceaccount.com
+          service_account: deployer-backend@project-18e29d52-ab54-44af-838.iam.gserviceaccount.com
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Connecter la VM au registre
+      # La VM n'accepte qu'une seule commande de ce compte : r2e-deploy
+      # Le jeton du registre passe par l'entrée standard (jamais dans la ligne de commande)
+      - name: Déployer la nouvelle version
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          gcloud compute ssh "$VM_NAME" \
-            --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command="echo '$GHCR_TOKEN' | sudo docker login ghcr.io -u $ACTOR --password-stdin"
-
-      - name: Déployer la nouvelle version
+          GHCR_USER: ${{ github.repository_owner }}
         run: |
           TAG="sha-${GITHUB_SHA::7}"
-          gcloud compute ssh "$VM_NAME" \
+          echo "$GHCR_TOKEN" | gcloud compute ssh "$VM_NAME" \
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command="cd /opt/r2e \
-              && sudo touch .env \
-              && sudo sed -i '/^IMAGE_TAG=/d' .env \
-              && echo IMAGE_TAG=$TAG | sudo tee -a .env > /dev/null \
-              && sudo docker compose pull backend \
-              && sudo docker compose up -d backend \
-              && sudo docker logout ghcr.io"
+            --command="sudo /usr/local/bin/r2e-deploy backend $TAG $GHCR_USER"
 
+      # Vérifie que le backend répond (sans sudo : un simple appel local)
       - name: Vérifier que l'application répond
         run: |
           gcloud compute ssh "$VM_NAME" \
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command='for i in $(seq 1 30); do curl -fsS http://localhost:8080/api-docs > /dev/null && echo "Application OK" && exit 0; sleep 5; done; cd /opt/r2e && sudo docker compose logs --tail=50 backend; exit 1'
+            --command='for i in $(seq 1 30); do curl -fsS http://localhost:8080/api-docs > /dev/null && echo "Application OK" && exit 0; sleep 5; done; echo "Le backend ne répond pas : consulter les logs sur la VM"; exit 1'

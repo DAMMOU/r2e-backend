@@ -11,19 +11,21 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: deploy-prod
-  cancel-in-progress: false
-
 jobs:
   rollback:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     if: github.ref == 'refs/heads/main'
+
+    concurrency:
+      group: deploy-prod
+      cancel-in-progress: false
+
     permissions:
       contents: read
       packages: read
       id-token: write
+
     env:
       GCP_PROJECT: project-18e29d52-ab54-44af-838
       GCP_ZONE: europe-west9-a
@@ -42,33 +44,21 @@ jobs:
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: projects/164133863945/locations/global/workloadIdentityPools/github-pool/providers/github-provider
-          service_account: github-deployer@project-18e29d52-ab54-44af-838.iam.gserviceaccount.com
+          service_account: deployer-backend@project-18e29d52-ab54-44af-838.iam.gserviceaccount.com
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Connecter la VM au registre
+      - name: Redéployer la version demandée
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          ACTOR: ${{ github.actor }}
+          GHCR_USER: ${{ github.repository_owner }}
         run: |
-          gcloud compute ssh "$VM_NAME" \
+          echo "$GHCR_TOKEN" | gcloud compute ssh "$VM_NAME" \
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command="echo '$GHCR_TOKEN' | sudo docker login ghcr.io -u $ACTOR --password-stdin"
-
-      - name: Redéployer la version demandée
-        run: |
-          gcloud compute ssh "$VM_NAME" \
-            --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command="cd /opt/r2e \
-              && echo 'Version actuelle :' && sudo grep IMAGE_TAG .env \
-              && sudo IMAGE_TAG=$IMAGE_TAG docker compose pull backend \
-              && sudo sed -i '/^IMAGE_TAG=/d' .env \
-              && echo IMAGE_TAG=$IMAGE_TAG | sudo tee -a .env > /dev/null \
-              && sudo docker compose up -d backend \
-              && sudo docker logout ghcr.io"
+            --command="sudo /usr/local/bin/r2e-deploy backend $IMAGE_TAG $GHCR_USER"
 
       - name: Vérifier que l'application répond
         run: |
           gcloud compute ssh "$VM_NAME" \
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command='for i in $(seq 1 30); do curl -fsS http://localhost:8080/api-docs > /dev/null && echo "Application OK" && exit 0; sleep 5; done; cd /opt/r2e && sudo docker compose logs --tail=50 backend; exit 1'
+            --command='for i in $(seq 1 30); do curl -fsS http://localhost:8080/api-docs > /dev/null && echo "Application OK" && exit 0; sleep 5; done; echo "Le backend ne répond pas"; exit 1'
