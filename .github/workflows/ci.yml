@@ -219,9 +219,9 @@ jobs:
           GHCR_USER: ${{ github.repository_owner }}
         run: |
           TAG="sha-${GITHUB_SHA::7}"
-          echo "$GHCR_TOKEN" | gcloud compute ssh "$VM_NAME" \
+          gcloud compute ssh "$VM_NAME" \
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command="sudo /usr/local/bin/r2e-deploy backend $TAG $GHCR_USER"
+            --command="echo '$GHCR_TOKEN' | sudo /usr/local/bin/r2e-deploy backend $TAG $GHCR_USER"
 
       # Vérifie que le backend répond (sans sudo : un simple appel local)
       - name: Vérifier que l'application répond
