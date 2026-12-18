@@ -53,9 +53,9 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.repository_owner }}
         run: |
-          echo "$GHCR_TOKEN" | gcloud compute ssh "$VM_NAME" \
+          gcloud compute ssh "$VM_NAME" \
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
-            --command="sudo /usr/local/bin/r2e-deploy backend $IMAGE_TAG $GHCR_USER"
+            --command="echo '$GHCR_TOKEN' | sudo /usr/local/bin/r2e-deploy backend $IMAGE_TAG $GHCR_USER"
 
       - name: Vérifier que l'application répond
         run: |
