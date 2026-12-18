@@ -1,47 +1,35 @@
-# Nom du workflow GitHub Actions
 name: CI backend
-
-# Déclenchement du pipeline à chaque push
 on:
   push:
-
-# Permissions minimales accordées au workflow
 permissions:
-  contents: read # Autorise la lecture du code source du repository
-
-# Gestion de la concurrence entre plusieurs exécutions du pipeline
+  contents: read
 concurrency:
-  group: ci-${{ github.ref }} # Regroupe les exécutions par branche
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # Annule l'ancien pipeline sauf sur main
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-
   # ==================================================
   # JOB 1 : BUILD ET TESTS AUTOMATISÉS
   # ==================================================
   build-test:
-    runs-on: ubuntu-latest # Utilise une machine virtuelle Ubuntu
-    timeout-minutes: 15 # Limite la durée du job à 15 minutes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
-    # Démarrage d'une base PostgreSQL temporaire
-    # Elle sera utilisée pendant l'exécution des tests
     services:
       postgres:
-        image: postgres:15 # Utilise PostgreSQL version 15
+        image: postgres:15
         env:
-          POSTGRES_DB: r2e-db # Nom de la base de données
-          POSTGRES_USER: user # Utilisateur PostgreSQL
-          POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }} # Mot de passe stocké dans les secrets GitHub
+          POSTGRES_DB: r2e-db
+          POSTGRES_USER: user
+          POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
         ports:
-          - 5432:5432 # Expose PostgreSQL sur le port 5432
+          - 5432:5432
 
-        # Vérifie que PostgreSQL est prêt à accepter les connexions
         options: >-
           --health-cmd "pg_isready -U user -d r2e-db"
           --health-interval 5s
           --health-retries 10
 
-    # Variables d'environnement utilisées par l'application Spring Boot
     env:
       SPRING_PROFILES_ACTIVE: local # Active le profil Spring local
       SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/r2e-db # URL de connexion PostgreSQL
@@ -50,25 +38,17 @@ jobs:
 
     steps:
 
-      # Récupération du code source depuis GitHub
       - uses: actions/checkout@v7
 
-      # Installation de Java 21 avec la distribution Temurin
-      # Active également le cache Maven pour accélérer les builds suivants
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
           cache: maven
 
-      # Compilation du projet et exécution des tests Maven
-      # La commande verify exécute les phases précédentes de Maven
-      # ainsi que les vérifications et tests configurés dans le projet
       - name: Build et tests
         run: ./mvnw -B verify
 
-      # Sauvegarde du rapport de couverture de tests JaCoCo
-      # L'artefact pourra être téléchargé depuis GitHub Actions
       - name: Garder le rapport de couverture
         uses: actions/upload-artifact@v7
         with:
@@ -77,8 +57,6 @@ jobs:
           retention-days: 7 # Conservation pendant 7 jours
           if-no-files-found: error # Échoue si le rapport est absent
 
-      # Sauvegarde du fichier JAR généré par Maven
-      # Ce fichier correspond à l'application compilée
       - name: Garder le .jar
         uses: actions/upload-artifact@v7
         with:
@@ -93,21 +71,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
-    # Ce job démarre uniquement si le job build-test réussit
     needs: build-test
 
     steps:
 
-      # Récupération du code source nécessaire au Dockerfile
       - uses: actions/checkout@v7
 
-      # Construction de l'image Docker à partir du Dockerfile
-      # L'image est créée localement sur le runner GitHub
       - name: Construire l'image Docker
         run: docker build -t r2e-backend:ci .
 
-      # Analyse de sécurité de l'image Docker avec Trivy
-      # Recherche notamment les vulnérabilités HIGH et CRITICAL
       - name: Scanner l'image avec Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -184,7 +156,6 @@ jobs:
     needs: publish
     if: github.ref == 'refs/heads/main'
 
-    # Un seul déploiement (ou rollback) à la fois, jamais interrompu en cours de route
     concurrency:
       group: deploy-prod
       cancel-in-progress: false
@@ -201,8 +172,6 @@ jobs:
 
     steps:
 
-      # Échange le jeton GitHub contre un accès temporaire à Google Cloud
-      # Ce compte de service ne sert qu'au backend
       - name: Authentification Google Cloud
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
@@ -211,8 +180,6 @@ jobs:
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      # La VM n'accepte qu'une seule commande de ce compte : r2e-deploy
-      # Le jeton du registre passe par l'entrée standard (jamais dans la ligne de commande)
       - name: Déployer la nouvelle version
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -223,7 +190,6 @@ jobs:
             --project="$GCP_PROJECT" --zone="$GCP_ZONE" --tunnel-through-iap \
             --command="echo '$GHCR_TOKEN' | sudo /usr/local/bin/r2e-deploy backend $TAG $GHCR_USER"
 
-      # Vérifie que le backend répond (sans sudo : un simple appel local)
       - name: Vérifier que l'application répond
         run: |
           gcloud compute ssh "$VM_NAME" \
