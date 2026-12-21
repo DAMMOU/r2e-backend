@@ -116,7 +116,7 @@ jobs:
 
       # Authentification auprès de GitHub Container Registry (GHCR)
       - name: Connexion à ghcr.io
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io # Registre Docker de GitHub
           username: ${{ github.actor }} # Utilisateur qui déclenche le workflow
