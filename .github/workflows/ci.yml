@@ -125,7 +125,7 @@ jobs:
       # Génération automatique des tags de l'image Docker
       - name: Calculer les tags de l'image
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/dammou/r2e-backend # Nom complet de l'image
           tags: |
