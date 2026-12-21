@@ -134,7 +134,7 @@ jobs:
 
       # Construction finale de l'image et publication dans GHCR
       - name: Construire et publier l'image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: . # Répertoire contenant le Dockerfile et le code source
           push: true # Active la publication de l'image dans GHCR
